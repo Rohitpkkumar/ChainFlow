@@ -13,20 +13,64 @@ import { getAllOrders, getAllPartners, getUserLocation, getCarbonEmissions, reco
 interface DashboardProps {
   isMapExpanded: boolean;
   onToggleMapExpand: () => void;
+  orders: Order[];
+  partners: Partner[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: Partner[]) => void;
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ isMapExpanded, onToggleMapExpand }) => {
+const Dashboard: React.FC<DashboardProps> = ({ 
+  isMapExpanded, 
+  onToggleMapExpand, 
+  orders, 
+  partners,
+  onOrdersUpdate,
+  onPartnersUpdate 
+}) => {
   const { state: walletState } = useWallet();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [partners, setPartners] = useState<Partner[]>([]);
   const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const mapRef = useRef<L.Map | null>(null);
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
-
-
-  // Mock data for demonstration (you can remove these once real data works)
   const [delayPredictions, setDelayPredictions] = useState<DelayPrediction[]>([]);
+  const [carbonEmissions, setCarbonEmissions] = useState<CarbonEmission[]>([]);
+
+  // Show dashboard even without wallet connection (with mock data)
+  useEffect(() => {
+    // If wallet is connected, load real data
+    if (walletState.isConnected && window.ethereum) {
+      const loadData = async () => {
+        setIsLoading(true);
+        try {
+          const provider = new ethers.BrowserProvider(window.ethereum);
+          const [ordersData, partnersData, emissionsData] = await Promise.all([
+            getAllOrders(provider),
+            getAllPartners(provider),
+            getCarbonEmissions(provider)
+          ]);
+
+          if (walletState.address) {
+            const location = await getUserLocation(provider, walletState.address);
+            setUserLocation(location);
+          }
+
+          onOrdersUpdate(ordersData);
+          onPartnersUpdate(partnersData);
+          setCarbonEmissions(emissionsData);
+          
+          const mockPredictions = generateMockDelayPredictions(ordersData, partnersData);
+          setDelayPredictions(mockPredictions);
+        } catch (error) {
+          console.error('Failed to load data:', error);
+          // Fallback to existing props data
+        }
+        setIsLoading(false);
+      };
+
+      loadData();
+    }
+    // If wallet not connected, use props data (from localStorage)
+  }, [walletState.isConnected, walletState.address, onOrdersUpdate, onPartnersUpdate]);
 
   const generateMockDelayPredictions = (orders: Order[], partners: Partner[]): DelayPrediction[] => {
     const activeOrders = orders.filter(order => 
@@ -34,74 +78,28 @@ const Dashboard: React.FC<DashboardProps> = ({ isMapExpanded, onToggleMapExpand 
       order.shipmentStatus === 'Picked Up'
     );
 
-    // In Dashboard.tsx, modify the generateMockDelayPredictions function:
-const generateMockDelayPredictions = (orders: Order[], partners: Partner[]): DelayPrediction[] => {
-  const activeOrders = orders.filter(order => 
-    order.shipmentStatus === 'In Transit' || 
-    order.shipmentStatus === 'Picked Up'
-  );
+    // Force at least one delay for testing
+    if (activeOrders.length > 0) {
+      return [
+        {
+          orderId: activeOrders[0].id,
+          probability: 0.85,
+          reason: "Severe weather conditions (heavy rain)",
+          estimatedDelay: 3.5,
+          timestamp: new Date().toISOString()
+        },
+        ...(activeOrders.length > 1 ? [{
+          orderId: activeOrders[1].id,
+          probability: 0.45,
+          reason: "Moderate traffic congestion",
+          estimatedDelay: 1.2,
+          timestamp: new Date().toISOString()
+        }] : [])
+      ];
+    }
 
-  // Force at least one delay for testing
-  if (activeOrders.length > 0) {
-    return [
-      {
-        orderId: activeOrders[0].id,
-        probability: 0.85,
-        reason: "Severe weather conditions (heavy rain)",
-        estimatedDelay: 3.5,
-        timestamp: new Date().toISOString()
-      },
-      ...(activeOrders.length > 1 ? [{
-        orderId: activeOrders[1].id,
-        probability: 0.45,
-        reason: "Moderate traffic congestion",
-        estimatedDelay: 1.2,
-        timestamp: new Date().toISOString()
-      }] : [])
-    ];
-  }
-
-  return [];
-};
-
-    return activeOrders.map(order => {
-      const supplier = partners.find(p => p.id === order.supplierId);
-      const hasWeatherIssue = Math.random() > 0.7;
-      const hasTrafficIssue = Math.random() > 0.6;
-      
-      let probability = 0;
-      let reason = "No significant delays expected";
-      let estimatedDelay = 0;
-
-      if (hasWeatherIssue && hasTrafficIssue) {
-        probability = 0.85;
-        reason = "Severe weather conditions and heavy traffic congestion";
-        estimatedDelay = 4.5;
-      } else if (hasWeatherIssue) {
-        probability = 0.65;
-        reason = `Heavy ${Math.random() > 0.5 ? 'rain' : 'snow'} at ${supplier?.name || 'origin'}`;
-        estimatedDelay = 2.5;
-      } else if (hasTrafficIssue) {
-        probability = 0.55;
-        reason = "Traffic congestion on major routes";
-        estimatedDelay = 1.5;
-      } else if (Math.random() > 0.8) {
-        // Small chance of minor delay even without major issues
-        probability = 0.3;
-        reason = "Minor logistical delays";
-        estimatedDelay = 0.5;
-      }
-
-      return {
-        orderId: order.id,
-        probability,
-        reason,
-        estimatedDelay,
-        timestamp: new Date().toISOString()
-      };
-    }).filter(prediction => prediction.probability > 0); // Only include predictions with actual delays
+    return [];
   };
-  const [carbonEmissions, setCarbonEmissions] = useState<CarbonEmission[]>([]);
 
   const fraudAlerts: FraudAlert[] = [
     {
@@ -121,90 +119,50 @@ const generateMockDelayPredictions = (orders: Order[], partners: Partner[]): Del
   ];
 
   useEffect(() => {
-  if (userLocation && mapRef.current) {
-    mapRef.current.flyTo([userLocation.position.lat, userLocation.position.lng], 12);
-  }
-}, [userLocation]);
+    if (userLocation && mapRef.current) {
+      mapRef.current.flyTo([userLocation.position.lat, userLocation.position.lng], 12);
+    }
+  }, [userLocation]);
 
   useEffect(() => {
-  const loadData = async () => {
-    if (walletState.isConnected && window.ethereum) {
-      try {
-          const provider = new ethers.BrowserProvider(window.ethereum);
-          const [ordersData, partnersData, emissionsData] = await Promise.all([
-            getAllOrders(provider),
-            getAllPartners(provider),
-            getCarbonEmissions(provider)
-          ]);
-
-        // Only fetch user location if we have an address
-        if (walletState.address) {
-          const location = await getUserLocation(provider, walletState.address);
-          setUserLocation(location);
-        }
-
-        setOrders(ordersData);
-        setPartners(partnersData);
-        setCarbonEmissions(emissionsData);
-        setIsLoading(false);
-        const mockPredictions = generateMockDelayPredictions(ordersData, partnersData);
-          setDelayPredictions(mockPredictions);
-      } catch (error) {
-        console.error('Failed to load data:', error);
-        setIsLoading(false);
-      }
-    }
-  };
-
-  loadData();
-}, [walletState.isConnected, walletState.address]);
-
-// Add to Dashboard.tsx
-useEffect(() => {
-  const calculateEmissionsForActiveShipments = async () => {
-    if (!walletState.isConnected || !window.ethereum) return;
-    
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    const activeOrders = orders.filter(o => 
-      o.shipmentStatus === 'In Transit' || 
-      o.shipmentStatus === 'Picked Up'
-    );
-
-    // Get existing emissions to avoid duplicate calculations
-    const existingEmissions = await getCarbonEmissions(provider);
-    
-    for (const order of activeOrders) {
-      // Skip if already calculated
-      if (existingEmissions.some(e => e.orderId === order.id)) continue;
+    const calculateEmissionsForActiveShipments = async () => {
+      if (!walletState.isConnected || !window.ethereum) return;
       
-      try {
-        // Call your carbon calculator service
-        const response = await fetch(`http://localhost:5001/calculate-carbon/${order.id}`);
-        if (!response.ok) continue;
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const activeOrders = orders.filter(o => 
+        o.shipmentStatus === 'In Transit' || 
+        o.shipmentStatus === 'Picked Up'
+      );
+
+      const existingEmissions = await getCarbonEmissions(provider);
+      
+      for (const order of activeOrders) {
+        if (existingEmissions.some(e => e.orderId === order.id)) continue;
         
-        const result = await response.json();
-        
-        // Store on blockchain
-        await recordCarbonEmission(
-          provider,
-          result.orderId,
-          result.emissions,
-          result.distance,
-          result.transportType
-        );
-        
-        // Update local state
-        setCarbonEmissions(prev => [...prev, result]);
-      } catch (error) {
-        console.error(`Failed to calculate emissions for order ${order.id}:`, error);
+        try {
+          const response = await fetch(`http://localhost:5001/calculate-carbon/${order.id}`);
+          if (!response.ok) continue;
+          
+          const result = await response.json();
+          await recordCarbonEmission(
+            provider,
+            result.orderId,
+            result.emissions,
+            result.distance,
+            result.transportType
+          );
+          
+          setCarbonEmissions(prev => [...prev, result]);
+        } catch (error) {
+          console.error(`Failed to calculate emissions for order ${order.id}:`, error);
+        }
       }
-    }
-  };
+    };
 
-  calculateEmissionsForActiveShipments();
-}, [orders, walletState.isConnected]);
+    calculateEmissionsForActiveShipments();
+  }, [orders, walletState.isConnected]);
 
-const handleNewEmission = (emission: CarbonEmission) => {
+  const handleNewEmission = (emission: CarbonEmission) => {
     setCarbonEmissions(prev => {
       const existing = prev.find(e => e.orderId === emission.orderId);
       if (existing) {
@@ -216,7 +174,7 @@ const handleNewEmission = (emission: CarbonEmission) => {
     });
   };
 
-const handleNewPrediction = (prediction: DelayPrediction) => {
+  const handleNewPrediction = (prediction: DelayPrediction) => {
     setDelayPredictions(prev => {
       const existing = prev.find(p => p.orderId === prediction.orderId);
       if (existing) {
@@ -228,55 +186,58 @@ const handleNewPrediction = (prediction: DelayPrediction) => {
     });
   };
 
-  // In Dashboard.tsx, update the markers creation logic:
-useEffect(() => {
-  const markers: MapMarker[] = [];
+  // Fixed map markers creation
+  useEffect(() => {
+    const markers: MapMarker[] = [];
 
-  // Add user location if available
-  if (userLocation) {
-    markers.push({
-      id: 'user-1',
-      position: userLocation.position,
-      type: 'user',
-      label: 'HQ'
-    });
-  }
+    // Add user location if available
+    if (userLocation) {
+      markers.push({
+        id: 'user-1',
+        position: userLocation.position,
+        type: 'user',
+        label: 'HQ'
+      });
+    }
 
-  // Add partners
-  partners.forEach(partner => {
-    markers.push({
-      id: partner.id,
-      position: partner.position,
-      type: 'partner',
-      label: partner.name,
-      partnerType: partner.type
-    });
-  });
-
-  // Add carriers
-  orders
-    .filter(order => order.shipmentStatus === 'In Transit' && order.carrierId)
-    .forEach(order => {
-      const partner = partners.find(p => p.id === order.supplierId);
-      if (partner) {
+    // Add partners with their actual positions
+    partners.forEach(partner => {
+      if (partner.position && partner.position.lat && partner.position.lng) {
         markers.push({
-          id: `carrier-${order.carrierId}`,
+          id: partner.id,
           position: partner.position,
-          type: 'carrier',
-          label: `Shipment ${order.id}`,
-          orderId: order.id
+          type: 'partner',
+          label: partner.name,
+          partnerType: partner.type
         });
       }
     });
 
-  setMapMarkers(markers);
-}, [partners, orders, userLocation]);
+    // Add carriers from active orders
+    orders
+      .filter(order => (order.shipmentStatus === 'In Transit' || order.shipmentStatus === 'Picked Up') && order.carrierId)
+      .forEach(order => {
+        const partner = partners.find(p => p.id === order.supplierId);
+        if (partner && partner.position) {
+          markers.push({
+            id: `carrier-${order.carrierId}-${order.id}`,
+            position: partner.position, // Use partner location as carrier location
+            type: 'carrier',
+            label: `Shipment ${order.id}`,
+            orderId: order.id
+          });
+        }
+      });
 
-  if (isLoading) {
+    setMapMarkers(markers);
+  }, [partners, orders, userLocation]);
+
+  // Show loading state only when actually loading blockchain data
+  if (isLoading && walletState.isConnected) {
     return (
       <div className="container mx-auto p-4 lg:p-6">
         <div className="flex justify-center items-center h-64">
-          <p>Loading dashboard data...</p>
+          <p>Loading dashboard data from blockchain...</p>
         </div>
       </div>
     );
@@ -286,6 +247,13 @@ useEffect(() => {
     <div className="container mx-auto p-4 lg:p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
+        {!walletState.isConnected && (
+          <div className="mt-2 rounded-md bg-yellow-50 p-4">
+            <p className="text-sm text-yellow-700">
+              <strong>Wallet not connected:</strong> Showing demo data. Connect your wallet to interact with blockchain.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="mb-6">
@@ -309,7 +277,6 @@ useEffect(() => {
           emissions={carbonEmissions} 
           onNewEmission={handleNewEmission}
         />
-
       </div>
 
       <div className="mt-6">

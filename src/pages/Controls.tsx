@@ -5,70 +5,37 @@ import { useWallet } from '../context/WalletContext';
 import {ethers} from 'ethers';
 import { startShipment, completeShipment, getAllOrders } from '../contracts.ts';
 
+interface ControlsProps {
+  orders: Order[];
+  partners: any[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: any[]) => void;
+}
 
-const Controls: React.FC = () => {
+const Controls: React.FC<ControlsProps> = ({ orders, onOrdersUpdate }) => {
   const { state: walletState } = useWallet();
   const [isStartingShipment, setIsStartingShipment] = useState(false);
   const [isCompletingShipment, setIsCompletingShipment] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-  const loadOrders = async () => {
-    if (window.ethereum) {
-      try {
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        const blockchainOrders = await getAllOrders(provider);
-        setOrders(blockchainOrders);
-      } catch (error) {
-        console.error("Failed to load orders from blockchain:", error);
+    const loadOrders = async () => {
+      if (window.ethereum && walletState.isConnected) {
+        try {
+          setIsLoading(true);
+          const provider = new ethers.BrowserProvider(window.ethereum);
+          const blockchainOrders = await getAllOrders(provider);
+          onOrdersUpdate(blockchainOrders);
+        } catch (error) {
+          console.error("Failed to load orders from blockchain:", error);
+        } finally {
+          setIsLoading(false);
+        }
       }
-    }
-  };
-  
-  loadOrders();
-}, []);
-
-  // Mock data
-  const [orders, setOrders] = useState<Order[]>([
-    {
-      id: '1001',
-      supplierId: 'SUPP-001',
-      productId: 'PROD-A101',
-      orderDate: '2025-03-15',
-      deliveryDate: '2025-03-20',
-      transportType: 'Truck',
-      price: 1250.0,
-      isPaid: true,
-      shipmentStatus: 'Delivered',
-      requestStatus: 'Approved',
-      carrierId: 'CAR-001',
-    },
-    {
-      id: '1002',
-      supplierId: 'SUPP-002',
-      productId: 'PROD-B202',
-      orderDate: '2025-03-18',
-      deliveryDate: '2025-03-25',
-      price: 850.0,
-      transportType: 'Ship',
-      isPaid: true,
-      shipmentStatus: 'In Transit',
-      requestStatus: 'Approved',
-      carrierId: 'CAR-002',
-    },
-    {
-      id: '1003',
-      supplierId: 'SUPP-003',
-      productId: 'PROD-C303',
-      orderDate: '2025-03-19',
-      deliveryDate: '2025-03-28',
-      price: 2100.0,
-      transportType: 'Train',
-      isPaid: false,
-      shipmentStatus: 'Pending',
-      requestStatus: 'Approved',
-      carrierId: null,
-    },
-  ]);
+    };
+    
+    loadOrders();
+  }, [walletState.isConnected, onOrdersUpdate]);
 
   // Form states
   const [startShipmentForm, setStartShipmentForm] = useState({
@@ -104,89 +71,146 @@ const Controls: React.FC = () => {
 
   // Handle starting shipment
   const handleStartShipment = async (e: React.FormEvent) => {
-  e.preventDefault();
-  
-  if (!walletState.isConnected || !window.ethereum) {
-    alert('Please connect your wallet to start a shipment');
-    return;
-  }
-  
-  try {
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    const txHash = await startShipment(
-      provider,
-      startShipmentForm.orderId,
-      startShipmentForm.carrierId
-    );
+    e.preventDefault();
     
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id === startShipmentForm.orderId) {
-          return {
-            ...order,
-            shipmentStatus: 'In Transit',
-            carrierId: startShipmentForm.carrierId,
-          };
-        }
-        return order;
-      })
-    );
+    if (!window.ethereum) {
+      alert('Ethereum wallet not detected');
+      return;
+    }
     
-    setIsStartingShipment(false);
-    setStartShipmentForm({
-      orderId: '',
-      carrierId: '',
-    });
-    
-    alert(`Shipment started successfully! Transaction hash: ${txHash}`);
-  } catch (error) {
-    console.error('Error starting shipment:', error);
-    alert(`Failed to start shipment: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  }
-};
+    try {
+      let updatedOrders: Order[];
+      
+      if (walletState.isConnected) {
+        // Update blockchain if wallet connected
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const txHash = await startShipment(
+          provider,
+          startShipmentForm.orderId,
+          startShipmentForm.carrierId
+        );
+        
+        updatedOrders = orders.map((order) => {
+          if (order.id === startShipmentForm.orderId) {
+            return {
+              ...order,
+              shipmentStatus: 'In Transit',
+              carrierId: startShipmentForm.carrierId,
+            };
+          }
+          return order;
+        });
+        
+        alert(`Shipment started on blockchain! Transaction hash: ${txHash}`);
+      } else {
+        // Update local state only
+        updatedOrders = orders.map((order) => {
+          if (order.id === startShipmentForm.orderId) {
+            return {
+              ...order,
+              shipmentStatus: 'In Transit',
+              carrierId: startShipmentForm.carrierId,
+            };
+          }
+          return order;
+        });
+        
+        alert('Shipment started locally. Connect wallet to save to blockchain.');
+      }
+      
+      // Update orders in parent component
+      onOrdersUpdate(updatedOrders);
+      setIsStartingShipment(false);
+      setStartShipmentForm({
+        orderId: '',
+        carrierId: '',
+      });
+      
+    } catch (error) {
+      console.error('Error starting shipment:', error);
+      alert(`Failed to start shipment: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  };
 
-const handleCompleteShipment = async (e: React.FormEvent) => {
-  e.preventDefault();
-  
-  if (!walletState.isConnected || !window.ethereum) {
-    alert('Please connect your wallet to complete a shipment');
-    return;
-  }
-  
-  try {
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    const txHash = await completeShipment(provider, completeShipmentForm.orderId);
+  const handleCompleteShipment = async (e: React.FormEvent) => {
+    e.preventDefault();
     
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id === completeShipmentForm.orderId) {
-          return {
-            ...order,
-            shipmentStatus: 'Delivered',
-            isPaid: true,
-          };
-        }
-        return order;
-      })
+    if (!window.ethereum) {
+      alert('Ethereum wallet not detected');
+      return;
+    }
+    
+    try {
+      let updatedOrders: Order[];
+      
+      if (walletState.isConnected) {
+        // Update blockchain if wallet connected
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const txHash = await completeShipment(provider, completeShipmentForm.orderId);
+        
+        updatedOrders = orders.map((order) => {
+          if (order.id === completeShipmentForm.orderId) {
+            return {
+              ...order,
+              shipmentStatus: 'Delivered',
+              isPaid: true,
+            };
+          }
+          return order;
+        });
+        
+        alert(`Shipment completed on blockchain! Transaction hash: ${txHash}`);
+      } else {
+        // Update local state only
+        updatedOrders = orders.map((order) => {
+          if (order.id === completeShipmentForm.orderId) {
+            return {
+              ...order,
+              shipmentStatus: 'Delivered',
+              isPaid: true,
+            };
+          }
+          return order;
+        });
+        
+        alert('Shipment completed locally. Connect wallet to save to blockchain.');
+      }
+      
+      // Update orders in parent component
+      onOrdersUpdate(updatedOrders);
+      setIsCompletingShipment(false);
+      setCompleteShipmentForm({
+        orderId: '',
+      });
+      
+    } catch (error) {
+      console.error('Error completing shipment:', error);
+      alert(`Failed to complete shipment: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="container mx-auto p-4 lg:p-6">
+        <div className="flex justify-center items-center h-32">
+          <p>Loading orders from blockchain...</p>
+        </div>
+      </div>
     );
-    
-    setIsCompletingShipment(false);
-    setCompleteShipmentForm({
-      orderId: '',
-    });
-    
-    alert(`Shipment completed successfully! Transaction hash: ${txHash}`);
-  } catch (error) {
-    console.error('Error completing shipment:', error);
-    alert(`Failed to complete shipment: ${error instanceof Error ? error.message : 'Unknown error'}`);
   }
-};
 
   return (
     <div className="container mx-auto p-4 lg:p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Shipment Controls</h1>
         <p className="text-gray-600">Manage your shipments lifecycle</p>
+        {!walletState.isConnected && (
+          <div className="mt-2 rounded-md bg-blue-50 p-3">
+            <p className="text-sm text-blue-700">
+              <strong>Demo mode:</strong> Changes are stored locally. Connect wallet to save to blockchain.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -247,55 +271,85 @@ const handleCompleteShipment = async (e: React.FormEvent) => {
         </div>
       </div>
 
+      {/* Orders Summary */}
+      <div className="mt-8">
+        <h2 className="mb-4 text-lg font-semibold text-gray-900">Orders Summary</h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <div className="card text-center">
+            <div className="text-2xl font-bold text-primary-600">{orders.length}</div>
+            <div className="text-sm text-gray-600">Total Orders</div>
+          </div>
+          <div className="card text-center">
+            <div className="text-2xl font-bold text-warning-600">
+              {orders.filter(o => o.shipmentStatus === 'Pending').length}
+            </div>
+            <div className="text-sm text-gray-600">Pending</div>
+          </div>
+          <div className="card text-center">
+            <div className="text-2xl font-bold text-secondary-600">
+              {orders.filter(o => o.shipmentStatus === 'In Transit' || o.shipmentStatus === 'Picked Up').length}
+            </div>
+            <div className="text-sm text-gray-600">In Transit</div>
+          </div>
+          <div className="card text-center">
+            <div className="text-2xl font-bold text-success-600">
+              {orders.filter(o => o.shipmentStatus === 'Delivered').length}
+            </div>
+            <div className="text-sm text-gray-600">Delivered</div>
+          </div>
+        </div>
+      </div>
+
       {/* Recent Activity Feed */}
       <div className="mt-8">
         <h2 className="mb-4 text-lg font-semibold text-gray-900">Recent Activity</h2>
         
         <div className="card">
           <div className="divide-y divide-gray-200">
-            <div className="flex items-start space-x-3 pb-4">
-              <div className="rounded-full bg-primary-100 p-2 text-primary-600">
-                <Truck className="h-5 w-5" />
+            {orders.filter(order => 
+              order.shipmentStatus === 'In Transit' || 
+              order.shipmentStatus === 'Delivered' ||
+              order.shipmentStatus === 'Delayed'
+            ).slice(0, 5).map((order) => (
+              <div key={order.id} className="flex items-start space-x-3 py-4">
+                <div className={`rounded-full p-2 ${
+                  order.shipmentStatus === 'Delivered' ? 'bg-success-100 text-success-600' :
+                  order.shipmentStatus === 'In Transit' ? 'bg-primary-100 text-primary-600' :
+                  order.shipmentStatus === 'Delayed' ? 'bg-error-100 text-error-600' :
+                  'bg-warning-100 text-warning-600'
+                }`}>
+                  {order.shipmentStatus === 'Delivered' ? <CheckSquare className="h-5 w-5" /> :
+                   order.shipmentStatus === 'In Transit' ? <Truck className="h-5 w-5" /> :
+                   order.shipmentStatus === 'Delayed' ? <AlertCircle className="h-5 w-5" /> :
+                   <FileText className="h-5 w-5" />}
+                </div>
+                <div>
+                  <p className="font-medium text-gray-900">
+                    {order.shipmentStatus === 'Delivered' ? 'Shipment Completed' :
+                     order.shipmentStatus === 'In Transit' ? 'Shipment Started' :
+                     order.shipmentStatus === 'Delayed' ? 'Shipment Delayed' :
+                     'Order Approved'}
+                  </p>
+                  <p className="text-sm text-gray-600">
+                    Order #{order.id} - {order.productId} 
+                    {order.carrierId && ` (Carrier: ${order.carrierId})`}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    {order.orderDate}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="font-medium text-gray-900">Shipment Started</p>
-                <p className="text-sm text-gray-600">Order #1002 has been assigned to carrier CAR-002</p>
-                <p className="mt-1 text-xs text-gray-500">2 days ago</p>
-              </div>
-            </div>
+            ))}
             
-            <div className="flex items-start space-x-3 py-4">
-              <div className="rounded-full bg-success-100 p-2 text-success-600">
-                <CheckSquare className="h-5 w-5" />
+            {orders.filter(order => 
+              order.shipmentStatus === 'In Transit' || 
+              order.shipmentStatus === 'Delivered' ||
+              order.shipmentStatus === 'Delayed'
+            ).length === 0 && (
+              <div className="py-8 text-center">
+                <p className="text-gray-500">No recent activity</p>
               </div>
-              <div>
-                <p className="font-medium text-gray-900">Shipment Completed</p>
-                <p className="text-sm text-gray-600">Order #1001 has been delivered and payment processed</p>
-                <p className="mt-1 text-xs text-gray-500">5 days ago</p>
-              </div>
-            </div>
-            
-            <div className="flex items-start space-x-3 py-4">
-              <div className="rounded-full bg-warning-100 p-2 text-warning-600">
-                <FileText className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="font-medium text-gray-900">Order Approved</p>
-                <p className="text-sm text-gray-600">Order #1003 has been approved and is ready for shipment</p>
-                <p className="mt-1 text-xs text-gray-500">1 week ago</p>
-              </div>
-            </div>
-            
-            <div className="flex items-start space-x-3 pt-4">
-              <div className="rounded-full bg-error-100 p-2 text-error-600">
-                <AlertCircle className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="font-medium text-gray-900">Shipment Delayed</p>
-                <p className="text-sm text-gray-600">Order #1005 has been marked as delayed due to weather conditions</p>
-                <p className="mt-1 text-xs text-gray-500">1 week ago</p>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
@@ -355,9 +409,8 @@ const handleCompleteShipment = async (e: React.FormEvent) => {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={!walletState.isConnected}
                 >
-                  {walletState.isConnected ? 'Start Shipment' : 'Connect Wallet to Start'}
+                  {walletState.isConnected ? 'Start Shipment' : 'Start Locally'}
                 </button>
               </div>
             </form>
@@ -393,22 +446,24 @@ const handleCompleteShipment = async (e: React.FormEvent) => {
                 </select>
               </div>
               
-              <div className="mb-6 rounded-lg bg-yellow-50 p-4">
-                <div className="flex">
-                  <div className="mr-3 flex-shrink-0">
-                    <AlertCircle className="h-5 w-5 text-yellow-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-medium text-yellow-800">Payment Notice</h3>
-                    <div className="mt-2 text-sm text-yellow-700">
-                      <p>
-                        Completing this shipment will trigger a payment transaction through your
-                        connected wallet. Please ensure you have sufficient funds.
-                      </p>
+              {walletState.isConnected && (
+                <div className="mb-6 rounded-lg bg-yellow-50 p-4">
+                  <div className="flex">
+                    <div className="mr-3 flex-shrink-0">
+                      <AlertCircle className="h-5 w-5 text-yellow-400" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-medium text-yellow-800">Payment Notice</h3>
+                      <div className="mt-2 text-sm text-yellow-700">
+                        <p>
+                          Completing this shipment will trigger a payment transaction through your
+                          connected wallet. Please ensure you have sufficient funds.
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
               
               <div className="flex justify-end space-x-3">
                 <button
@@ -421,9 +476,8 @@ const handleCompleteShipment = async (e: React.FormEvent) => {
                 <button
                   type="submit"
                   className="btn bg-success-600 text-white hover:bg-success-700"
-                  disabled={!walletState.isConnected}
                 >
-                  {walletState.isConnected ? 'Complete & Pay' : 'Connect Wallet to Complete'}
+                  {walletState.isConnected ? 'Complete & Pay' : 'Complete Locally'}
                 </button>
               </div>
             </form>

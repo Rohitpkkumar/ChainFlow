@@ -18,8 +18,8 @@ export interface MapMarker {
   position: Coordinates;
   type: 'user' | 'partner' | 'carrier';
   label?: string;
-  partnerType?: 'Importer' | 'Exporter'; // Add this
-  orderId?: string; // Add this
+  partnerType?: 'Importer' | 'Exporter';
+  orderId?: string;
 }
 
 // Partner Types
@@ -32,7 +32,7 @@ export interface Partner {
   createdAt: string;
 }
 
-//User Location
+// User Location
 export interface UserLocation {
   position: Coordinates;
 }
@@ -49,7 +49,7 @@ export interface Order {
   shipmentStatus: 'Pending' | 'Picked Up' | 'In Transit' | 'Delayed' | 'Delivered';
   requestStatus: 'Pending' | 'Approved' | 'Declined';
   carrierId: string | null;
-  transportType: 'Truck' | 'Ship' | 'Plane' | 'Train'
+  transportType: 'truck' | 'ship' | 'plane' | 'train'; // Fixed: lowercase to match usage
 }
 
 // AI Prediction Types
@@ -58,7 +58,7 @@ export interface DelayPrediction {
   probability: number;
   reason: string;
   estimatedDelay: number;
-  timestamp?: string;  // in hours
+  timestamp?: string;
 }
 
 export interface CarbonEmission {
@@ -86,4 +86,127 @@ export interface AppState {
 // Theme Types
 export interface ThemeState {
   isDarkMode: boolean;
+}
+
+// Component Props Types
+export interface DashboardProps {
+  isMapExpanded: boolean;
+  onToggleMapExpand: () => void;
+  orders: Order[];
+  partners: Partner[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: Partner[]) => void;
+}
+
+export interface PartnersProps {
+  partners: Partner[];
+  onPartnersUpdate: (partners: Partner[]) => void;
+}
+
+export interface OrdersProps {
+  orders: Order[];
+  partners: Partner[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: Partner[]) => void;
+}
+
+export interface ControlsProps {
+  orders: Order[];
+  partners: Partner[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: Partner[]) => void;
+}
+
+export interface AIFeaturesProps {
+  orders: Order[];
+  partners: Partner[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: Partner[]) => void;
+}
+
+export interface BlockchainFeaturesProps {
+  orders: Order[];
+  partners: Partner[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: Partner[]) => void;
+}
+
+// Map Component Props
+export interface MapProps {
+  markers: MapMarker[];
+  userLocation?: Coordinates | null;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
+}
+
+// Navbar Component Props
+export interface NavbarProps {
+  toggleSidebar: () => void;
+  isSidebarOpen: boolean;
+  onLocationUpdate: (lat: number, lng: number) => void;
+  onNavigate: (page: AppState['currentPage']) => void;
+  currentPage: AppState['currentPage'];
+}
+
+// Sidebar Component Props
+export interface SidebarProps {
+  isOpen: boolean;
+  currentPage: AppState['currentPage'];
+  onNavigate: (page: AppState['currentPage']) => void;
+}
+
+// Contract Function Types
+export interface PartnerInput {
+  id: string;
+  name: string;
+  type: 'Importer' | 'Exporter';
+  lat: number;
+  lng: number;
+  walletAddress: string;
+}
+
+// Local Storage Keys
+export interface StorageKeys {
+  ORDERS: string;
+  PARTNERS: string;
+}
+
+// Form Data Types
+export interface NewPartnerForm {
+  id: string;
+  name: string;
+  type: 'Importer' | 'Exporter';
+  lat: string;
+  lng: string;
+  walletAddress: string;
+}
+
+export interface NewOrderForm {
+  supplierId: string;
+  productId: string;
+  transportType: 'truck' | 'ship' | 'plane' | 'train';
+}
+
+export interface OrderResponseForm {
+  price: string;
+  deliveryDate: string;
+}
+
+// API Response Types
+export interface CarbonCalculationResponse {
+  orderId: string;
+  emissions: number;
+  distance: number;
+  transportType: string;
+}
+
+// Error Boundary Types
+export interface ErrorBoundaryState {
+  hasError: boolean;
+  error?: Error;
+}
+
+export interface ErrorBoundaryProps {
+  children: React.ReactNode;
+  fallback?: React.ComponentType<{ error: Error }>;
 }

@@ -1,44 +1,77 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Plus, Filter, Check, X, Calendar, DollarSign, Truck, Clock, AlertCircle, Ship, Plane, Train } from 'lucide-react';
-import { Order } from '../types';
-import { useWallet } from '../context/WalletContext';
-import { ethers } from 'ethers';
-import { createOrder, getAllOrders, getPendingOrders, respondToOrderRequest } from '../contracts';
+import React, { useState, useEffect } from "react";
+import {
+  Search,
+  Plus,
+  Filter,
+  Check,
+  X,
+  Calendar,
+  DollarSign,
+  Truck,
+  Clock,
+  AlertCircle,
+  Ship,
+  Plane,
+  Train,
+} from "lucide-react";
+import { Order } from "../types";
+import { useWallet } from "../context/WalletContext";
+import { ethers } from "ethers";
+import {
+  createOrder,
+  getAllOrders,
+  getPendingOrders,
+  respondToOrderRequest,
+} from "../contracts";
 
-const Orders: React.FC = () => {
+interface OrdersProps {
+  orders: Order[];
+  partners: any[];
+  onOrdersUpdate: (orders: Order[]) => void;
+  onPartnersUpdate: (partners: any[]) => void;
+}
+
+const Orders: React.FC<OrdersProps> = ({ orders, onOrdersUpdate }) => {
   const { state: walletState } = useWallet();
   const [isAddingOrder, setIsAddingOrder] = useState(false);
-  const [isRespondingToRequest, setIsRespondingToRequest] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'In Transit' | 'Delivered'>('All');
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [isRespondingToRequest, setIsRespondingToRequest] = useState<
+    string | null
+  >(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "All" | "Pending" | "In Transit" | "Delivered"
+  >("All");
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     const loadOrders = async () => {
-      if (window.ethereum) {
+      if (window.ethereum && walletState.isConnected) {
         try {
+          setIsLoading(true);
           const provider = new ethers.BrowserProvider(window.ethereum);
           const blockchainOrders = await getAllOrders(provider);
-          setOrders(blockchainOrders);
+          onOrdersUpdate(blockchainOrders);
         } catch (error) {
           console.error("Failed to load orders from blockchain:", error);
+        } finally {
+          setIsLoading(false);
         }
       }
     };
     loadOrders();
-  }, []);
+  }, [walletState.isConnected, onOrdersUpdate]);
 
   // New order form state
   const [newOrder, setNewOrder] = useState({
-    supplierId: '',
-    productId: '',
-    transportType: '' // Default transport type
+    supplierId: "",
+    productId: "",
+    transportType: "truck", // Default transport type
   });
 
   // Order request response form state
   const [orderResponse, setOrderResponse] = useState({
-    price: '',
-    deliveryDate: ''
+    price: "",
+    deliveryDate: "",
   });
 
   // Filter orders based on search query and status filter
@@ -47,21 +80,28 @@ const Orders: React.FC = () => {
       order.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
       order.supplierId.toLowerCase().includes(searchQuery.toLowerCase()) ||
       order.productId.toLowerCase().includes(searchQuery.toLowerCase());
-    
+
     const matchesStatus =
-      statusFilter === 'All' ||
-      (statusFilter === 'Pending' && order.shipmentStatus === 'Pending') ||
-      (statusFilter === 'In Transit' && (order.shipmentStatus === 'In Transit' || order.shipmentStatus === 'Picked Up' || order.shipmentStatus === 'Delayed')) ||
-      (statusFilter === 'Delivered' && order.shipmentStatus === 'Delivered');
-    
+      statusFilter === "All" ||
+      (statusFilter === "Pending" && order.shipmentStatus === "Pending") ||
+      (statusFilter === "In Transit" &&
+        (order.shipmentStatus === "In Transit" ||
+          order.shipmentStatus === "Picked Up" ||
+          order.shipmentStatus === "Delayed")) ||
+      (statusFilter === "Delivered" && order.shipmentStatus === "Delivered");
+
     return matchesSearch && matchesStatus;
   });
 
   // Group orders by request status
-  const pendingRequests = orders.filter(order => order.requestStatus === 'Pending');
+  const pendingRequests = orders.filter(
+    (order) => order.requestStatus === "Pending"
+  );
 
   // Handle form input changes for new order
-  const handleNewOrderChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleNewOrderChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => {
     const { name, value } = e.target;
     setNewOrder((prev) => ({ ...prev, [name]: value }));
   };
@@ -75,122 +115,195 @@ const Orders: React.FC = () => {
   // Handle new order submission
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!walletState.isConnected || !window.ethereum) {
-      alert('Please connect your wallet to create an order');
+
+    if (!window.ethereum) {
+      alert("Ethereum wallet not detected");
       return;
     }
-    
+
     try {
-      const provider = new ethers.BrowserProvider(window.ethereum);
+      let newOrderEntry: Order;
       
-      // Trigger MetaMask transaction
-      const txHash = await createOrder(
-        provider,
-        newOrder.supplierId,
-        newOrder.productId,
-        newOrder.transportType
-      );
-      
-      // Only update local state after successful blockchain transaction
-      const newOrderEntry: Order = {
-        id: (1000 + orders.length + 1).toString(),
-        supplierId: newOrder.supplierId,
-        productId: newOrder.productId,
-        transportType: newOrder.transportType,
-        orderDate: new Date().toISOString().split('T')[0],
-        deliveryDate: null,
-        price: null,
-        isPaid: false,
-        shipmentStatus: 'Pending',
-        requestStatus: 'Pending',
-        carrierId: null,
-      };
-      
-      setOrders((prev) => [...prev, newOrderEntry]);
+      if (walletState.isConnected) {
+        // Create order on blockchain if wallet connected
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const txHash = await createOrder(
+          provider,
+          newOrder.supplierId,
+          newOrder.productId,
+          newOrder.transportType
+        );
+
+        newOrderEntry = {
+          id: (1000 + orders.length + 1).toString(),
+          supplierId: newOrder.supplierId,
+          productId: newOrder.productId,
+          transportType: newOrder.transportType,
+          orderDate: new Date().toISOString().split("T")[0],
+          deliveryDate: null,
+          price: null,
+          isPaid: false,
+          shipmentStatus: "Pending",
+          requestStatus: "Pending",
+          carrierId: null,
+        };
+
+        alert(`Order created on blockchain! Transaction hash: ${txHash}`);
+      } else {
+        // Create order locally only
+        newOrderEntry = {
+          id: (1000 + orders.length + 1).toString(),
+          supplierId: newOrder.supplierId,
+          productId: newOrder.productId,
+          transportType: newOrder.transportType,
+          orderDate: new Date().toISOString().split("T")[0],
+          deliveryDate: null,
+          price: null,
+          isPaid: false,
+          shipmentStatus: "Pending",
+          requestStatus: "Pending",
+          carrierId: null,
+        };
+
+        alert("Order created locally. Connect wallet to save to blockchain.");
+      }
+
+      // Update orders in parent component (both blockchain and local cases)
+      onOrdersUpdate([...orders, newOrderEntry]);
       setIsAddingOrder(false);
       setNewOrder({
-        supplierId: '',
-        productId: '',
-        transportType: 'truck'
+        supplierId: "",
+        productId: "",
+        transportType: "truck",
       });
-      
-      alert(`Order request created successfully! Transaction hash: ${txHash}`);
+
     } catch (error) {
-      console.error('Error creating order:', error);
-      alert(`Failed to create order: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      console.error("Error creating order:", error);
+      alert(
+        `Failed to create order: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
     }
   };
 
   // Handle order request response (accept or decline)
   const handleOrderResponse = async (orderId: string, isAccepted: boolean) => {
-    if (!walletState.isConnected || !window.ethereum) {
-      alert('Please connect your wallet to respond to this request');
+    if (!window.ethereum) {
+      alert("Ethereum wallet not detected");
       return;
     }
-    
+
     try {
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      
-      if (isAccepted) {
-        // For accepted orders, we need price and delivery date
-        if (!orderResponse.price || !orderResponse.deliveryDate) {
-          alert('Please provide price and delivery date');
-          return;
+      let updatedOrders: Order[];
+
+      if (walletState.isConnected) {
+        // Update blockchain if wallet connected
+        const provider = new ethers.BrowserProvider(window.ethereum);
+
+        if (isAccepted) {
+          // For accepted orders, we need price and delivery date
+          if (!orderResponse.price || !orderResponse.deliveryDate) {
+            alert("Please provide price and delivery date");
+            return;
+          }
+
+          const txHash = await respondToOrderRequest(
+            provider,
+            orderId,
+            true,
+            orderResponse.price,
+            orderResponse.deliveryDate
+          );
+
+          updatedOrders = orders.map((order) =>
+            order.id === orderId
+              ? {
+                  ...order,
+                  price: parseFloat(orderResponse.price),
+                  deliveryDate: orderResponse.deliveryDate,
+                  requestStatus: "Approved",
+                }
+              : order
+          );
+
+          alert(`Order accepted on blockchain! Transaction hash: ${txHash}`);
+        } else {
+          // For declined orders
+          const txHash = await respondToOrderRequest(provider, orderId, false);
+
+          updatedOrders = orders.map((order) =>
+            order.id === orderId
+              ? {
+                  ...order,
+                  requestStatus: "Declined",
+                }
+              : order
+          );
+
+          alert(`Order declined on blockchain! Transaction hash: ${txHash}`);
         }
-        
-        const txHash = await respondToOrderRequest(
-          provider,
-          orderId,
-          true,
-          orderResponse.price,
-          orderResponse.deliveryDate
-        );
-        
-        setOrders(prev => prev.map(order => 
-          order.id === orderId ? {
-            ...order,
-            price: parseFloat(orderResponse.price),
-            deliveryDate: orderResponse.deliveryDate,
-            requestStatus: 'Approved'
-          } : order
-        ));
-        
-        alert(`Order accepted successfully! Transaction hash: ${txHash}`);
       } else {
-        // For declined orders
-        const txHash = await respondToOrderRequest(provider, orderId, false);
-        
-        setOrders(prev => prev.map(order => 
-          order.id === orderId ? {
-            ...order,
-            requestStatus: 'Declined'
-          } : order
-        ));
-        
-        alert(`Order declined successfully! Transaction hash: ${txHash}`);
+        // Update local state only
+        if (isAccepted) {
+          if (!orderResponse.price || !orderResponse.deliveryDate) {
+            alert("Please provide price and delivery date");
+            return;
+          }
+
+          updatedOrders = orders.map((order) =>
+            order.id === orderId
+              ? {
+                  ...order,
+                  price: parseFloat(orderResponse.price),
+                  deliveryDate: orderResponse.deliveryDate,
+                  requestStatus: "Approved",
+                }
+              : order
+          );
+
+          alert("Order accepted locally. Connect wallet to save to blockchain.");
+        } else {
+          updatedOrders = orders.map((order) =>
+            order.id === orderId
+              ? {
+                  ...order,
+                  requestStatus: "Declined",
+                }
+              : order
+          );
+
+          alert("Order declined locally. Connect wallet to save to blockchain.");
+        }
       }
-      
+
+      // Update orders in parent component
+      onOrdersUpdate(updatedOrders);
       setIsRespondingToRequest(null);
-      setOrderResponse({ price: '', deliveryDate: '' });
+      setOrderResponse({ price: "", deliveryDate: "" });
+
     } catch (error) {
-      console.error('Error responding to order request:', error);
-      alert(`Failed to process response: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      console.error("Error responding to order request:", error);
+      alert(
+        `Failed to process response: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
     }
   };
 
   // Get status badge for order
-  const getStatusBadge = (status: Order['shipmentStatus']) => {
+  const getStatusBadge = (status: Order["shipmentStatus"]) => {
     switch (status) {
-      case 'Pending':
+      case "Pending":
         return <span className="badge badge-warning">Pending</span>;
-      case 'Picked Up':
+      case "Picked Up":
         return <span className="badge badge-primary">Picked Up</span>;
-      case 'In Transit':
+      case "In Transit":
         return <span className="badge badge-secondary">In Transit</span>;
-      case 'Delayed':
+      case "Delayed":
         return <span className="badge badge-error">Delayed</span>;
-      case 'Delivered':
+      case "Delivered":
         return <span className="badge badge-success">Delivered</span>;
       default:
         return <span className="badge badge-warning">Pending</span>;
@@ -200,33 +313,61 @@ const Orders: React.FC = () => {
   // Get transport icon
   const getTransportIcon = (type: string) => {
     switch (type) {
-      case 'truck': return <Truck className="h-4 w-4" />;
-      case 'ship': return <Ship className="h-4 w-4" />;
-      case 'plane': return <Plane className="h-4 w-4" />;
-      case 'train': return <Train className="h-4 w-4" />;
-      default: return <Truck className="h-4 w-4" />;
+      case "truck":
+        return <Truck className="h-4 w-4" />;
+      case "ship":
+        return <Ship className="h-4 w-4" />;
+      case "plane":
+        return <Plane className="h-4 w-4" />;
+      case "train":
+        return <Train className="h-4 w-4" />;
+      default:
+        return <Truck className="h-4 w-4" />;
     }
   };
+
+  if (isLoading) {
+    return (
+      <div className="container mx-auto p-4 lg:p-6">
+        <div className="flex justify-center items-center h-32">
+          <p>Loading orders from blockchain...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container mx-auto p-4 lg:p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Orders</h1>
         <p className="text-gray-600">Manage your supply chain orders</p>
+        {!walletState.isConnected && (
+          <div className="mt-2 rounded-md bg-blue-50 p-3">
+            <p className="text-sm text-blue-700">
+              <strong>Demo mode:</strong> Orders are stored locally. Connect wallet to save to blockchain.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Order requests section */}
       {pendingRequests.length > 0 && (
         <div className="mb-8">
-          <h2 className="mb-4 text-xl font-semibold text-gray-900">Order Requests</h2>
+          <h2 className="mb-4 text-xl font-semibold text-gray-900">
+            Order Requests
+          </h2>
           <div className="space-y-4">
             {pendingRequests.map((request) => (
               <div key={request.id} className="card animate-fade-in">
                 <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
                   <div>
                     <div className="flex items-center space-x-2">
-                      <span className="font-medium text-gray-900">Order #{request.id}</span>
-                      <span className="badge badge-warning">Pending Approval</span>
+                      <span className="font-medium text-gray-900">
+                        Order #{request.id}
+                      </span>
+                      <span className="badge badge-warning">
+                        Pending Approval
+                      </span>
                     </div>
                     <div className="mt-1 text-sm text-gray-600">
                       <p>Supplier ID: {request.supplierId}</p>
@@ -279,7 +420,15 @@ const Orders: React.FC = () => {
             <select
               className="form-select pl-10"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'All' | 'Pending' | 'In Transit' | 'Delivered')}
+              onChange={(e) =>
+                setStatusFilter(
+                  e.target.value as
+                    | "All"
+                    | "Pending"
+                    | "In Transit"
+                    | "Delivered"
+                )
+              }
             >
               <option value="All">All Statuses</option>
               <option value="Pending">Pending</option>
@@ -303,11 +452,13 @@ const Orders: React.FC = () => {
           <div className="mb-3 rounded-full bg-gray-100 p-3">
             <Truck className="h-6 w-6 text-gray-400" />
           </div>
-          <h3 className="mb-1 text-base font-medium text-gray-900">No orders found</h3>
+          <h3 className="mb-1 text-base font-medium text-gray-900">
+            No orders found
+          </h3>
           <p className="text-sm text-gray-500">
-            {searchQuery || statusFilter !== 'All'
-              ? 'Try changing your search or filter criteria'
-              : 'Start by creating your first order'}
+            {searchQuery || statusFilter !== "All"
+              ? "Try changing your search or filter criteria"
+              : "Start by creating your first order"}
           </p>
           <button
             className="mt-4 btn btn-primary"
@@ -342,11 +493,13 @@ const Orders: React.FC = () => {
                   <td>
                     <div className="flex items-center">
                       {getTransportIcon(order.transportType)}
-                      <span className="ml-1 capitalize">{order.transportType}</span>
+                      <span className="ml-1 capitalize">
+                        {order.transportType}
+                      </span>
                     </div>
                   </td>
                   <td>{order.orderDate}</td>
-                  <td>{order.deliveryDate || '-'}</td>
+                  <td>{order.deliveryDate || "-"}</td>
                   <td>
                     {order.price !== null ? (
                       <div className="flex items-center">
@@ -354,7 +507,7 @@ const Orders: React.FC = () => {
                         {order.price.toFixed(2)}
                       </div>
                     ) : (
-                      '-'
+                      "-"
                     )}
                   </td>
                   <td>
@@ -376,7 +529,9 @@ const Orders: React.FC = () => {
       {isAddingOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="mb-4 text-xl font-semibold text-gray-900">Create New Order</h2>
+            <h2 className="mb-4 text-xl font-semibold text-gray-900">
+              Create New Order
+            </h2>
             <form onSubmit={handleCreateOrder}>
               <div className="mb-4">
                 <label htmlFor="supplierId" className="form-label">
@@ -437,9 +592,10 @@ const Orders: React.FC = () => {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={!walletState.isConnected}
                 >
-                  {walletState.isConnected ? 'Create Order Request' : 'Connect Wallet to Create'}
+                  {walletState.isConnected
+                    ? "Create Order Request"
+                    : "Create Order Locally"}
                 </button>
               </div>
             </form>
@@ -451,11 +607,15 @@ const Orders: React.FC = () => {
       {isRespondingToRequest && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="mb-4 text-xl font-semibold text-gray-900">Accept Order Request</h2>
-            <form onSubmit={(e) => {
-              e.preventDefault();
-              handleOrderResponse(isRespondingToRequest, true);
-            }}>
+            <h2 className="mb-4 text-xl font-semibold text-gray-900">
+              Accept Order Request
+            </h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleOrderResponse(isRespondingToRequest, true);
+              }}
+            >
               <div className="mb-4">
                 <label htmlFor="price" className="form-label">
                   Price (in ETH)
@@ -494,26 +654,31 @@ const Orders: React.FC = () => {
                     value={orderResponse.deliveryDate}
                     onChange={handleResponseChange}
                     required
-                    min={new Date().toISOString().split('T')[0]}
+                    min={new Date().toISOString().split("T")[0]}
                   />
                 </div>
               </div>
-              <div className="rounded-lg bg-yellow-50 p-4 mb-6">
-                <div className="flex">
-                  <div className="mr-3 flex-shrink-0">
-                    <AlertCircle className="h-5 w-5 text-yellow-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-medium text-yellow-800">Notice</h3>
-                    <div className="mt-2 text-sm text-yellow-700">
-                      <p>
-                        Accepting this order will create a blockchain transaction.
-                        You'll need to confirm it in your MetaMask wallet.
-                      </p>
+              {walletState.isConnected && (
+                <div className="rounded-lg bg-yellow-50 p-4 mb-6">
+                  <div className="flex">
+                    <div className="mr-3 flex-shrink-0">
+                      <AlertCircle className="h-5 w-5 text-yellow-400" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-medium text-yellow-800">
+                        Notice
+                      </h3>
+                      <div className="mt-2 text-sm text-yellow-700">
+                        <p>
+                          Accepting this order will create a blockchain
+                          transaction. You'll need to confirm it in your MetaMask
+                          wallet.
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
               <div className="flex justify-end space-x-3">
                 <button
                   type="button"
@@ -525,9 +690,10 @@ const Orders: React.FC = () => {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={!walletState.isConnected}
                 >
-                  {walletState.isConnected ? 'Accept Order' : 'Connect Wallet to Accept'}
+                  {walletState.isConnected
+                    ? "Accept Order"
+                    : "Accept Order Locally"}
                 </button>
               </div>
             </form>

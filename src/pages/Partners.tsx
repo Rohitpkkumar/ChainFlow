@@ -5,55 +5,36 @@ import { useWallet } from '../context/WalletContext';
 import {ethers} from 'ethers';
 import { addPartner, getAllPartners } from '../contracts.ts';
 
-const Partners: React.FC = () => {
+interface PartnersProps {
+  partners: Partner[];
+  onPartnersUpdate: (partners: Partner[]) => void;
+}
+
+const Partners: React.FC<PartnersProps> = ({ partners, onPartnersUpdate }) => {
   const { state: walletState } = useWallet();
   const [isAddingPartner, setIsAddingPartner] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'All' | 'Importer' | 'Exporter'>('All');
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-  const loadPartners = async () => {
-    if (window.ethereum) {
-      try {
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        const blockchainPartners = await getAllPartners(provider);
-        setPartners(blockchainPartners);
-      } catch (error) {
-        console.error("Failed to load partners from blockchain:", error);
+    const loadPartners = async () => {
+      if (window.ethereum && walletState.isConnected) {
+        try {
+          setIsLoading(true);
+          const provider = new ethers.BrowserProvider(window.ethereum);
+          const blockchainPartners = await getAllPartners(provider);
+          onPartnersUpdate(blockchainPartners);
+        } catch (error) {
+          console.error("Failed to load partners from blockchain:", error);
+        } finally {
+          setIsLoading(false);
+        }
       }
-    }
-  };
-  
-  loadPartners();
-}, []);
-
-  // Mock data
-  const [partners, setPartners] = useState<Partner[]>([
-    {
-      id: 'SUPP-001',
-      name: 'Global Imports Inc.',
-      type: 'Importer',
-      position: { lat: 37.7749, lng: -122.4194 },
-      walletAddress: '0x1234...5678',
-      createdAt: '2025-01-15',
-    },
-    {
-      id: 'SUPP-002',
-      name: 'East-West Exports',
-      type: 'Exporter',
-      position: { lat: 34.0522, lng: -118.2437 },
-      walletAddress: '0x8765...4321',
-      createdAt: '2025-02-20',
-    },
-    {
-      id: 'SUPP-003',
-      name: 'Oceanic Trading Co.',
-      type: 'Importer',
-      position: { lat: 40.7128, lng: -74.006 },
-      walletAddress: '0xabcd...efgh',
-      createdAt: '2025-03-05',
-    },
-  ]);
+    };
+    
+    loadPartners();
+  }, [walletState.isConnected, onPartnersUpdate]);
 
   // New partner form state
   const [newPartner, setNewPartner] = useState<{
@@ -91,64 +72,89 @@ const Partners: React.FC = () => {
   };
 
   // Handle form submission
-  
-const handleSubmit = async (e: React.FormEvent) => {
-  e.preventDefault();
-  
-  if (!walletState.isConnected || !window.ethereum) {
-    alert('Please connect your wallet to add a partner');
-    return;
-  }
-  
-  try {
-    const provider = new ethers.BrowserProvider(window.ethereum);
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     
-    // Trigger MetaMask transaction
-    const txHash = await addPartner(provider, {
-      id: newPartner.id,
-      name: newPartner.name,
-      type: newPartner.type,
-      lat: parseFloat(newPartner.lat),
-      lng: parseFloat(newPartner.lng),
-      walletAddress: newPartner.walletAddress
-    });
+    if (!window.ethereum) {
+      alert('Ethereum wallet not detected');
+      return;
+    }
     
-    // Only update local state after successful blockchain transaction
-    const newPartnerEntry: Partner = {
-      id: newPartner.id,
-      name: newPartner.name,
-      type: newPartner.type,
-      position: {
-        lat: parseFloat(newPartner.lat),
-        lng: parseFloat(newPartner.lng),
-      },
-      walletAddress: newPartner.walletAddress,
-      createdAt: new Date().toISOString().split('T')[0],
-    };
-    
-    setPartners((prev) => [...prev, newPartnerEntry]);
-    setIsAddingPartner(false);
-    setNewPartner({
-      id: '',
-      name: '',
-      type: 'Importer',
-      lat: '',
-      lng: '',
-      walletAddress: '',
-    });
-    
-    alert(`Partner added successfully! Transaction hash: ${txHash}`);
-  } catch (error) {
-    console.error('Error adding partner:', error);
-    alert(`Failed to add partner: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  }
-};
+    try {
+      let newPartnerEntry: Partner;
+      
+      if (walletState.isConnected) {
+        // Add to blockchain if wallet connected
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const txHash = await addPartner(provider, {
+          id: newPartner.id,
+          name: newPartner.name,
+          type: newPartner.type,
+          lat: parseFloat(newPartner.lat),
+          lng: parseFloat(newPartner.lng),
+          walletAddress: newPartner.walletAddress
+        });
+        
+        newPartnerEntry = {
+          id: newPartner.id,
+          name: newPartner.name,
+          type: newPartner.type,
+          position: {
+            lat: parseFloat(newPartner.lat),
+            lng: parseFloat(newPartner.lng),
+          },
+          walletAddress: newPartner.walletAddress,
+          createdAt: new Date().toISOString().split('T')[0],
+        };
+        
+        alert(`Partner added to blockchain! Transaction hash: ${txHash}`);
+      } else {
+        // Add to local state only
+        newPartnerEntry = {
+          id: newPartner.id,
+          name: newPartner.name,
+          type: newPartner.type,
+          position: {
+            lat: parseFloat(newPartner.lat),
+            lng: parseFloat(newPartner.lng),
+          },
+          walletAddress: newPartner.walletAddress,
+          createdAt: new Date().toISOString().split('T')[0],
+        };
+        
+        alert('Partner added locally. Connect wallet to save to blockchain.');
+      }
+      
+      // Update state in both cases
+      onPartnersUpdate([...partners, newPartnerEntry]);
+      setIsAddingPartner(false);
+      setNewPartner({
+        id: '',
+        name: '',
+        type: 'Importer',
+        lat: '',
+        lng: '',
+        walletAddress: '',
+      });
+      
+    } catch (error) {
+      console.error('Error adding partner:', error);
+      alert(`Failed to add partner: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  };
 
   return (
     <div className="container mx-auto p-4 lg:p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Partners</h1>
         <p className="text-gray-600">Manage your supply chain partners</p>
+        {!walletState.isConnected && (
+          <div className="mt-2 rounded-md bg-blue-50 p-3">
+            <p className="text-sm text-blue-700">
+              <strong>Demo mode:</strong> Partners are stored locally. Connect wallet to save to blockchain.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Search and filters */}
@@ -192,8 +198,11 @@ const handleSubmit = async (e: React.FormEvent) => {
         </div>
       </div>
 
-      {/* Partner list */}
-      {filteredPartners.length === 0 ? (
+      {isLoading ? (
+        <div className="flex justify-center items-center h-32">
+          <p>Loading partners from blockchain...</p>
+        </div>
+      ) : filteredPartners.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 py-12 text-center">
           <div className="mb-3 rounded-full bg-gray-100 p-3">
             <User className="h-6 w-6 text-gray-400" />
@@ -250,7 +259,7 @@ const handleSubmit = async (e: React.FormEvent) => {
                   <td>
                     <div className="flex items-center space-x-1">
                       <Wallet className="h-4 w-4 text-gray-400" />
-                      <span>{partner.walletAddress}</span>
+                      <span className="font-mono text-sm">{partner.walletAddress}</span>
                     </div>
                   </td>
                   <td>{partner.createdAt}</td>
@@ -323,7 +332,8 @@ const handleSubmit = async (e: React.FormEvent) => {
                     Latitude
                   </label>
                   <input
-                    type="text"
+                    type="number"
+                    step="any"
                     id="lat"
                     name="lat"
                     className="form-input"
@@ -338,7 +348,8 @@ const handleSubmit = async (e: React.FormEvent) => {
                     Longitude
                   </label>
                   <input
-                    type="text"
+                    type="number"
+                    step="any"
                     id="lng"
                     name="lng"
                     className="form-input"
@@ -377,9 +388,8 @@ const handleSubmit = async (e: React.FormEvent) => {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={!walletState.isConnected}
                 >
-                  {walletState.isConnected ? 'Add Partner' : 'Connect Wallet to Add'}
+                  {walletState.isConnected ? 'Add Partner' : 'Add Locally'}
                 </button>
               </div>
             </form>

@@ -9,15 +9,33 @@ import AIFeatures from './pages/AIFeatures';
 import BlockchainFeatures from './pages/BlockchainFeatures';
 import { WalletProvider } from './context/WalletContext';
 import { AppState, MapMarker, Partner, Order, Coordinates } from './types';
-
+import YellowDemo from './components/YellowDemo';
 
 function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<AppState['currentPage']>('Dashboard');
   const [isMapExpanded, setIsMapExpanded] = useState(false);
   const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
-  const [orders] = useState<Order[]>([]);
-  const [partners] = useState<Partner[]>([]);
+  
+  // Initialize state from localStorage or empty arrays
+  const [orders, setOrders] = useState<Order[]>(() => {
+    const saved = localStorage.getItem('supply-chain-orders');
+    return saved ? JSON.parse(saved) : [];
+  });
+  
+  const [partners, setPartners] = useState<Partner[]>(() => {
+    const saved = localStorage.getItem('supply-chain-partners');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  // Persist data to localStorage whenever it changes
+  useEffect(() => {
+    localStorage.setItem('supply-chain-orders', JSON.stringify(orders));
+  }, [orders]);
+
+  useEffect(() => {
+    localStorage.setItem('supply-chain-partners', JSON.stringify(partners));
+  }, [partners]);
 
   const toggleSidebar = () => {
     setIsSidebarOpen(!isSidebarOpen);
@@ -25,46 +43,42 @@ function App() {
 
   const handleNavigate = (page: AppState['currentPage']) => {
     setCurrentPage(page);
-    setIsSidebarOpen(false); // Close sidebar on mobile after navigation
+    setIsSidebarOpen(false);
   };
 
-  useEffect(() => {
-  if (partners.length > 0 || orders.length > 0) {
-    const markers: MapMarker[] = [];
+  // Function to update orders from child components
+  const updateOrders = (newOrders: Order[]) => {
+    setOrders(newOrders);
+  };
 
-    // Add user location if available
-    if (userLocation) {
-      markers.push({
-        id: 'user-1',
-        position: userLocation,
-        type: 'user',
-        label: 'HQ'
-      });
-    }
-
-    // ... rest of your marker logic
-  }
-}, [partners, orders, userLocation]);
+  // Function to update partners from child components
+  const updatePartners = (newPartners: Partner[]) => {
+    setPartners(newPartners);
+  };
 
   const renderPage = () => {
+    const commonProps = {
+      orders,
+      partners,
+      onOrdersUpdate: updateOrders,
+      onPartnersUpdate: updatePartners
+    };
+
     switch (currentPage) {
       case 'Dashboard':
         return (
           <Dashboard 
+            {...commonProps}
             isMapExpanded={isMapExpanded} 
             onToggleMapExpand={() => setIsMapExpanded(!isMapExpanded)} 
           />
         );
       case 'Partners':
-        return <Partners />;
+        return <Partners {...commonProps} />;
       case 'Orders':
-        return <Orders />;
+        return <Orders {...commonProps} />;
       case 'Controls':
-        return <Controls />;
-      case 'AIFeatures':
-        return <AIFeatures />
-      case 'BlockchainFeatures':
-        return <BlockchainFeatures />
+        return <Controls {...commonProps} />;
       case 'Settings':
         return (
           <div className="container mx-auto p-4 lg:p-6">
@@ -73,7 +87,11 @@ function App() {
           </div>
         );
       default:
-        return <Dashboard isMapExpanded={isMapExpanded} onToggleMapExpand={() => setIsMapExpanded(!isMapExpanded)} />;
+        return <Dashboard 
+          {...commonProps}
+          isMapExpanded={isMapExpanded} 
+          onToggleMapExpand={() => setIsMapExpanded(!isMapExpanded)} 
+        />;
     }
   };
 
@@ -94,8 +112,9 @@ function App() {
             currentPage={currentPage} 
             onNavigate={handleNavigate} 
           />
+
+
           
-          {/* Main content */}
           <main 
             className={`flex-1 overflow-y-auto bg-gray-50 transition-all duration-300 ${
               isMapExpanded ? 'pt-0' : 'pt-4'
